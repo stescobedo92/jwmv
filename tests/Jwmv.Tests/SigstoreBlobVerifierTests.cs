@@ -193,7 +193,9 @@ public sealed class SigstoreBlobVerifierTests : IDisposable
             _intermediate = intermediate;
         }
 
-        public SigstoreTrustRoot TrustRoot => new([new X509Certificate2(_root.RawData)], [new X509Certificate2(_intermediate.RawData)]);
+        public SigstoreTrustRoot TrustRoot => new(
+            [X509CertificateLoader.LoadCertificate(_root.RawData)],
+            [X509CertificateLoader.LoadCertificate(_intermediate.RawData)]);
 
         public static TestChain Create()
         {

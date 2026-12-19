@@ -128,6 +128,14 @@ internal static class CommandHelpers
     public static void WriteWarning(IAnsiConsole console, string message) =>
         console.MarkupLine($"{CheckBox("yellow", "!")} [yellow]{Markup.Escape(message)}[/]");
 
+    public static void WriteIntegrityWarning(IAnsiConsole console, InstallSdkResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.IntegrityWarning))
+        {
+            WriteWarning(console, result.IntegrityWarning);
+        }
+    }
+
     public static void WriteFailure(IAnsiConsole console, string message) =>
         console.MarkupLine($"{CheckBox("red", "x")} [red]{Markup.Escape(message)}[/]");
 

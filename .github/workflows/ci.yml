@@ -1,6 +1,7 @@
 name: ci
 
 on:
+  workflow_call:
   push:
     branches:
       - main
@@ -17,15 +18,23 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Restore
         run: dotnet restore Jwmv.slnx
+
+      - name: Record SDK and test runner
+        shell: pwsh
+        run: |
+          $sdk = dotnet --version
+          $root = Split-Path (Get-Command dotnet).Source
+          $runner = Get-Item (Join-Path $root "sdk/$sdk/vstest.console.dll")
+          Write-Host "SDK $sdk / VSTest $($runner.VersionInfo.ProductVersion)"
 
       - name: Check formatting
         run: dotnet format Jwmv.slnx --verify-no-changes --no-restore
@@ -39,24 +48,41 @@ jobs:
       - name: Audit NuGet dependencies
         shell: pwsh
         run: |
-          $report = dotnet list Jwmv.slnx package --vulnerable --include-transitive 2>&1 | Out-String
-          Write-Host $report
-          if ($report -match 'has the following vulnerable packages') {
+          $json = dotnet package list --project Jwmv.slnx --no-restore --vulnerable --include-transitive --format json
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet audit failed.' }
+          $report = ($json -join [Environment]::NewLine) | ConvertFrom-Json
+          if (!$report.projects -or !$report.sources) { throw 'Incomplete NuGet audit.' }
+          if ($report.projects.frameworks.topLevelPackages.vulnerabilities -or $report.projects.frameworks.transitivePackages.vulnerabilities) {
+            Write-Host ($json -join [Environment]::NewLine)
             throw 'Vulnerable NuGet packages detected.'
           }
 
   npm-installer:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        node: [24, 26]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: ${{ matrix.node }}
+          check-latest: true
+          package-manager-cache: false
+
+      - name: Record Node.js and npm
+        run: |
+          node --version
+          npm --version
 
       - name: Test npm installer
         working-directory: npm
         run: npm test
+
+      - name: Test release checks offline
+        run: node --test .github/scripts/release.test.mjs

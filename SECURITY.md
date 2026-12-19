@@ -27,6 +27,9 @@ Verification runs offline against the Sigstore root embedded in the clients: the
 
 ## Security automation
 
+- The release workflow runs the same .NET and Node.js checks as CI against the release commit before signing or publishing. The Windows ZIPs include the .NET 10 runtime. Rebuild and publish a new version to deliver runtime patches.
+- The workflow verifies both archives, the signatures and all uploaded file digests before publishing a draft. A retry checks the original proofs and reuses matching files. If the commit or content changes, use a new version. WinGet receives the verified ZIP hashes.
+- Administrators can additionally enable [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) to protect published assets and tags against edits outside the workflow.
 - CodeQL analyses the C# sources, the npm installer and the GitHub Actions workflows on every pull request and on a weekly schedule.
 - Dependabot proposes updates for GitHub Actions, NuGet and npm dependencies, and CI fails when a vulnerable NuGet package (including transitive ones) is detected.
 - Every action used by the workflows is pinned to a commit SHA and runs with the minimum permissions it needs.

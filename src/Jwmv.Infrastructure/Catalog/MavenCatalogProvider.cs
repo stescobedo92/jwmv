@@ -10,8 +10,7 @@ public sealed class MavenCatalogProvider(IHttpClientFactory httpClientFactory) :
 {
     private const string MetadataPath = "maven2/org/apache/maven/apache-maven/maven-metadata.xml";
 
-    // Strongest first. Older releases on archive.apache.org only publish md5/sha1.
-    private static readonly string[] ArchiveChecksumTypes = ["sha512", "sha256", "sha1"];
+    private static readonly string[] ArchiveChecksumTypes = ["sha512", "sha256"];
 
     public SdkCandidate Candidate { get; } = new()
     {
@@ -43,7 +42,7 @@ public sealed class MavenCatalogProvider(IHttpClientFactory httpClientFactory) :
     /// <summary>
     /// Prefers the checksum published on the Apache distribution archive, which is a different origin from the
     /// Maven Central download, so a tampered mirror cannot also serve a matching hash. Falls back to the
-    /// same-origin checksum when the archive does not publish one.
+    /// Maven Central SHA-512 checksum when the archive has no supported checksum.
     /// </summary>
     public async Task<SdkPackage> GetPackageDetailsAsync(SdkPackage package, CancellationToken cancellationToken)
     {

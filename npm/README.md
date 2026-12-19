@@ -1,6 +1,6 @@
 # jwmv — Java Version Manager for Windows
 
-A fast, lightweight CLI tool to install, manage, and switch between multiple Java (JDK) versions on Windows. Built with .NET 8, inspired by tools like [SDKMAN!](https://sdkman.io/) and [nvm](https://github.com/nvm-sh/nvm).
+A fast, lightweight CLI tool to install, manage, and switch between multiple Java (JDK) versions on Windows. Built with .NET 10, inspired by tools like [SDKMAN!](https://sdkman.io/) and [nvm](https://github.com/nvm-sh/nvm).
 
 [![CI](https://github.com/stescobedo92/jwmv/actions/workflows/ci.yml/badge.svg)](https://github.com/stescobedo92/jwmv/actions/workflows/ci.yml)
 
@@ -32,7 +32,7 @@ winget install stescobedo92.jwmv
 npm install -g @stescobedo9205/jwmv
 ```
 
-> Downloads the native binary for your architecture automatically. No .NET runtime needed.
+> Use an up-to-date Node.js 24 or 26 LTS installation on Windows. The installer downloads a native binary that includes the .NET runtime.
 
 ### .NET global tool
 
@@ -40,7 +40,7 @@ npm install -g @stescobedo9205/jwmv
 dotnet tool install -g jwmv
 ```
 
-> Requires the .NET 8 runtime.
+> Requires the .NET 10 runtime.
 
 ### Download from GitHub Releases
 

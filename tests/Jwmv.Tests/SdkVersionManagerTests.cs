@@ -1,14 +1,20 @@
+using System.IO.Compression;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Jwmv.Cli.Commands;
 using Jwmv.Core;
 using Jwmv.Core.Abstractions;
 using Jwmv.Core.Exceptions;
 using Jwmv.Core.Models;
 using Jwmv.Infrastructure;
+using Jwmv.Infrastructure.Compression;
 using Jwmv.Infrastructure.Net;
 using Jwmv.Infrastructure.Services;
+using NSubstitute;
+using Spectre.Console.Cli;
+using Spectre.Console.Testing;
 
 namespace Jwmv.Tests;
 
@@ -165,8 +171,10 @@ kotlin=2.3.21
         Assert.Equal("gradle", environment.LastApplied?.CandidateName);
     }
 
-    [Fact]
-    public async Task InstallAsync_InvalidChecksumFailsBeforeExtraction()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidChecksumFailsBeforeExtraction(bool allowUnverified)
     {
         var package = CreatePackage("gradle", "9.5.1") with
         {
@@ -180,10 +188,11 @@ kotlin=2.3.21
             downloader: new WritingArchiveDownloader("not-the-expected-content"),
             extractor: extractor);
 
-        await Assert.ThrowsAnyAsync<JwmvException>(() => manager.InstallAsync(new InstallSdkRequest
+        await Assert.ThrowsAsync<IntegrityVerificationException>(() => manager.InstallAsync(new InstallSdkRequest
         {
             CandidateName = "gradle",
-            Version = "9.5.1"
+            Version = "9.5.1",
+            AllowUnverified = allowUnverified
         }, progress: null, CancellationToken.None));
         Assert.False(extractor.WasCalled);
     }
@@ -224,10 +233,19 @@ kotlin=2.3.21
         Assert.Contains("unverified", result.IntegrityWarning, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public async Task InstallAsync_UnsupportedChecksumTypeFailsClosed()
+    [Theory]
+    [InlineData("crc32", "abc", false)]
+    [InlineData("md5", "abc", false)]
+    [InlineData("sha1", "abc", false)]
+    [InlineData("md5", "abc", true)]
+    [InlineData("SHA-1", "abc", true)]
+    [InlineData("sha256", "", true)]
+    [InlineData(null, "abc", true)]
+    [InlineData(null, " ", true)]
+    [InlineData("", "", true)]
+    public async Task InstallAsyncRejectsUnsupportedOrIncompleteChecksum(string? algorithm, string value, bool allowUnverified)
     {
-        var package = CreatePackage("gradle", "9.5.1") with { Checksum = "abc", ChecksumType = "crc32" };
+        var package = CreatePackage("gradle", "9.5.1") with { Checksum = value, ChecksumType = algorithm };
         var extractor = new RecordingArchiveExtractor(createExecutables: true);
         var manager = CreateManager(
             Path.Combine(_workspaceRoot, "repo"),
@@ -237,33 +255,10 @@ kotlin=2.3.21
         await Assert.ThrowsAsync<IntegrityVerificationException>(() => manager.InstallAsync(new InstallSdkRequest
         {
             CandidateName = "gradle",
-            Version = "9.5.1"
+            Version = "9.5.1",
+            AllowUnverified = allowUnverified
         }, progress: null, CancellationToken.None));
         Assert.False(extractor.WasCalled);
-    }
-
-    [Fact]
-    public async Task InstallAsync_WeakChecksumAlgorithmProducesWarning()
-    {
-#pragma warning disable CA5351 // MD5 only mirrors what a legacy upstream catalog publishes.
-        var package = CreatePackage("gradle", "9.5.1") with
-        {
-            Checksum = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes("archive"))),
-            ChecksumType = "md5"
-        };
-#pragma warning restore CA5351
-        var manager = CreateManager(
-            Path.Combine(_workspaceRoot, "repo"),
-            providers: [new FakeProvider("gradle", "gradle.bat", [package])]);
-
-        var result = await manager.InstallAsync(new InstallSdkRequest
-        {
-            CandidateName = "gradle",
-            Version = "9.5.1"
-        }, progress: null, CancellationToken.None);
-
-        Assert.NotNull(result.IntegrityWarning);
-        Assert.Contains("md5", result.IntegrityWarning, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -353,6 +348,52 @@ maven=3.9.15
         Assert.Null(result.IntegrityWarning);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpgradeVerifiesTheNewPatchBeforeInstallingOrSwitching(bool valid)
+    {
+        var previous = CreateInstalled("java", "21.0.9-tem", "java.exe") with { Version = "21.0.9", DistributionAlias = "tem" };
+        var package = CreatePackage("java", "21.0.10-tem") with { Version = "21.0.10", DistributionAlias = "tem" };
+        var archiveDir = Directory.CreateDirectory(Path.Combine(_workspaceRoot, ".jwmv", JwmvConstants.ArchivesDirectoryName, "java"));
+        var archivePath = Path.Combine(archiveDir.FullName, package.FileName);
+        using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+        {
+            archive.CreateEntry("jdk/bin/java.exe");
+        }
+
+        var checksum = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(archivePath)));
+        var packages = new[]
+        {
+            package with { Version = "21.0.11", Alias = "21.0.11-zulu", DistributionAlias = "zulu" },
+            package with { Version = "210.0.1", Alias = "210.0.1-tem" },
+            package with { Checksum = valid ? checksum : new string('0', 64), ChecksumType = "sha256" }
+        };
+        var manager = CreateManager(Path.Combine(_workspaceRoot, "repo"), installed: [previous],
+            providers: [new FakeProvider("java", "java.exe", packages)], extractor: new ZipArchiveExtractor());
+        using var console = new TestConsole();
+        ICommand command = new UpgradeCommand(manager, console);
+        var context = new CommandContext([], Substitute.For<IRemainingArguments>(), "upgrade", null);
+        var settings = new UpgradeCommand.Settings { CandidateOrVersion = "21-tem" };
+        Task<int> UpgradeAsync() => command.ExecuteAsync(context, settings, CancellationToken.None);
+
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<IntegrityVerificationException>(UpgradeAsync);
+            Assert.False(File.Exists(archivePath));
+            Assert.Equal(previous, Assert.Single(await manager.ListInstalledAsync("java", CancellationToken.None)));
+            return;
+        }
+
+        Assert.Equal(0, await UpgradeAsync());
+        var installed = Assert.Single(await manager.ListInstalledAsync("java", CancellationToken.None), item => item.Alias == package.Alias);
+        Assert.True(File.Exists(Path.Combine(installed.BinDirectory, "java.exe")));
+        var script = await manager.BuildUseShellScriptAsync("java", package.Alias, ShellKind.PowerShell, CancellationToken.None);
+        Assert.Contains(package.Alias, script, StringComparison.Ordinal);
+        Assert.Equal(0, await UpgradeAsync());
+        Assert.Contains("up to date", console.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_workspaceRoot))
@@ -368,7 +409,7 @@ maven=3.9.15
         InMemoryConfigStore? configStore = null,
         RecordingSdkEnvironmentService? environment = null,
         IArchiveDownloader? downloader = null,
-        RecordingArchiveExtractor? extractor = null)
+        IArchiveExtractor? extractor = null)
     {
         var appContext = new FakeAppContext(_workspaceRoot, workingDirectory);
         var paths = new JwmvPaths(appContext);

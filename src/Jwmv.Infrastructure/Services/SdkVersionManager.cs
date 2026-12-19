@@ -1,9 +1,9 @@
-using System.Text;
 using Jwmv.Core;
 using Jwmv.Core.Abstractions;
 using Jwmv.Core.Exceptions;
 using Jwmv.Core.Models;
 using Jwmv.Core.Utilities;
+using Jwmv.Infrastructure.Net;
 using Jwmv.Infrastructure.Windows;
 
 namespace Jwmv.Infrastructure.Services;
@@ -22,8 +22,6 @@ public sealed class SdkVersionManager(
     IHttpClientFactory httpClientFactory,
     JwmvPaths paths) : ISdkVersionManager
 {
-    private const int MaxChecksumDocumentBytes = 64 * 1024;
-
     private readonly IReadOnlyDictionary<string, ISdkCatalogProvider> _providers = catalogProviders
         .ToDictionary(provider => provider.Candidate.Name, StringComparer.OrdinalIgnoreCase);
 
@@ -78,7 +76,8 @@ public sealed class SdkVersionManager(
         });
 
         var exactInstalled = await installationStore.FindAsync(candidateName, request.Version, cancellationToken);
-        if (exactInstalled is not null)
+        if (exactInstalled is not null &&
+            (!request.RequireExactAlias || string.Equals(exactInstalled.Alias, request.Version, StringComparison.OrdinalIgnoreCase)))
         {
             var alreadyInstalledResult = new InstallSdkResult
             {
@@ -96,7 +95,7 @@ public sealed class SdkVersionManager(
         }
 
         var packages = await GetCatalogAsync(request.ForceCatalogRefresh, cancellationToken);
-        var package = ResolveBestPackage(candidateName, packages.TryGetValue(candidateName, out var candidatePackages) ? candidatePackages : [], request.Version);
+        var package = ResolveBestPackage(candidateName, packages.TryGetValue(candidateName, out var candidatePackages) ? candidatePackages : [], request);
         if (provider is ISdkPackageDetailsProvider detailsProvider)
         {
             package = await detailsProvider.GetPackageDetailsAsync(package, cancellationToken);
@@ -585,7 +584,7 @@ function global:prompt {
 
     private async Task<string?> VerifyArchiveIntegrityAsync(SdkPackage package, string archivePath, bool allowUnverified, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(package.Checksum) || string.IsNullOrWhiteSpace(package.ChecksumType))
+        if (package.Checksum is null && package.ChecksumType is null && package.ChecksumUri is null)
         {
             if (!allowUnverified)
             {
@@ -596,6 +595,12 @@ function global:prompt {
             }
 
             return $"{package.FileName} was installed unverified: the catalog does not publish a checksum for it.";
+        }
+
+        if (string.IsNullOrWhiteSpace(package.Checksum) || string.IsNullOrWhiteSpace(package.ChecksumType))
+        {
+            TryDeleteFile(archivePath);
+            throw new IntegrityVerificationException($"Incomplete checksum information for {package.FileName}.");
         }
 
         ChecksumVerificationResult checksum;
@@ -615,9 +620,7 @@ function global:prompt {
             throw new IntegrityVerificationException($"Checksum verification failed for {package.FileName}. Expected {checksum.Expected}, got {checksum.Actual}.");
         }
 
-        return checksum.IsWeakAlgorithm
-            ? $"{package.FileName} was verified with a weak checksum algorithm ({checksum.Algorithm}); the source catalog does not publish a stronger hash."
-            : null;
+        return null;
     }
 
     private static void ValidateCatalogPackage(string candidateName, SdkPackage package)
@@ -666,14 +669,15 @@ function global:prompt {
         }
     }
 
-    private static SdkPackage ResolveBestPackage(string candidateName, IReadOnlyList<SdkPackage> packages, string version)
+    private static SdkPackage ResolveBestPackage(string candidateName, IReadOnlyList<SdkPackage> packages, InstallSdkRequest request)
     {
-        var package = packages
-            .Where(item => Matches(candidateName, item.Alias, version))
-            .OrderBy(item => item.Version, Comparer<string>.Create(GetVersionComparer(candidateName)))
-            .FirstOrDefault();
+        var package = request.RequireExactAlias
+            ? packages.FirstOrDefault(item => string.Equals(item.Alias, request.Version, StringComparison.OrdinalIgnoreCase))
+            : packages
+                .Where(item => Matches(candidateName, item.Alias, request.Version))
+                .MinBy(item => item.Version, Comparer<string>.Create(GetVersionComparer(candidateName)));
 
-        return package ?? throw new JavaPackageNotFoundException($"{candidateName} {version}");
+        return package ?? throw new JavaPackageNotFoundException($"{candidateName} {request.Version}");
     }
 
     private static bool Matches(string candidateName, string alias, string version) =>
@@ -866,31 +870,7 @@ Remove-Item Env:\{{sourceVariable}} -ErrorAction SilentlyContinue
             throw new IntegrityVerificationException($"Unable to download the checksum from '{checksumUri}' (HTTP {(int)response.StatusCode}).");
         }
 
-        if (response.Content.Headers.ContentLength is > MaxChecksumDocumentBytes)
-        {
-            throw new IntegrityVerificationException($"The checksum document at '{checksumUri}' is unexpectedly large.");
-        }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var buffer = new byte[MaxChecksumDocumentBytes + 1];
-        var total = 0;
-        while (total < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken);
-            if (read == 0)
-            {
-                break;
-            }
-
-            total += read;
-        }
-
-        if (total > MaxChecksumDocumentBytes)
-        {
-            throw new IntegrityVerificationException($"The checksum document at '{checksumUri}' is unexpectedly large.");
-        }
-
-        return Encoding.UTF8.GetString(buffer, 0, total).Trim();
+        return await HttpBodyReader.ReadVerificationTextAsync(response.Content, client.Timeout, cancellationToken);
     }
 
     private static string? GetConfiguredDefault(AppConfig config, string candidateName)
