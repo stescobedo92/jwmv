@@ -12,5 +12,6 @@
 
 - All installation commands display integrity warnings consistently.
 - Upgrades select a newer release for the same SDK, major version and distribution before checking whether it is installed.
+- Catalog filtering checks prerelease markers without a regular expression timeout.
 - The CLI cancels stalled response reads and cleans up partial downloads.
 - Git preserves the signed npm test fixture on Windows.
