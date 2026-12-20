@@ -58,9 +58,9 @@ public sealed class PowerShellLiteralTests
             }
 
             using var process = Process.Start(startInfo)!;
-            var errorTask = process.StandardError.ReadToEndAsync();
-            var outputTask = process.StandardOutput.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            var errorTask = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+            var outputTask = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
             var output = await outputTask;
             var error = await errorTask;
 

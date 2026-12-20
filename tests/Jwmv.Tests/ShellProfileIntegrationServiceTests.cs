@@ -14,12 +14,12 @@ public sealed class ShellProfileIntegrationServiceTests : IDisposable
     {
         var profile = Path.Combine(_root, "profile.ps1");
         Directory.CreateDirectory(_root);
-        await File.WriteAllTextAsync(profile, "Set-Alias ll Get-ChildItem\n\n# >>> jwmv initialize >>>\nold block\n# <<< jwmv initialize <<<\n");
+        await File.WriteAllTextAsync(profile, "Set-Alias ll Get-ChildItem\n\n# >>> jwmv initialize >>>\nold block\n# <<< jwmv initialize <<<\n", TestContext.Current.CancellationToken);
         var service = new ShellProfileIntegrationService(new FakeAppContext(_root), new FakeSdkVersionManager("$script:jwmvExe = 'new'"));
 
         var target = await service.EnsureIntegratedAsync(ShellKind.PowerShell, profile, CancellationToken.None);
 
-        var content = await File.ReadAllTextAsync(target);
+        var content = await File.ReadAllTextAsync(target, TestContext.Current.CancellationToken);
         Assert.Contains("Set-Alias ll Get-ChildItem", content, StringComparison.Ordinal);
         Assert.Contains("$script:jwmvExe = 'new'", content, StringComparison.Ordinal);
         Assert.DoesNotContain("old block", content, StringComparison.Ordinal);

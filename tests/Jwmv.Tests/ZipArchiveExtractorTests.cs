@@ -23,8 +23,8 @@ public sealed class ZipArchiveExtractorTests : IDisposable
 
         await new ZipArchiveExtractor().ExtractZipAsync(archive, destination, new Progress<ArchiveExtractionProgress>(updates.Add), CancellationToken.None);
 
-        Assert.Equal("binary", await File.ReadAllTextAsync(Path.Combine(destination, "jdk", "bin", "java.exe")));
-        Assert.Equal("JAVA_VERSION=21", await File.ReadAllTextAsync(Path.Combine(destination, "jdk", "release")));
+        Assert.Equal("binary", await File.ReadAllTextAsync(Path.Combine(destination, "jdk", "bin", "java.exe"), TestContext.Current.CancellationToken));
+        Assert.Equal("JAVA_VERSION=21", await File.ReadAllTextAsync(Path.Combine(destination, "jdk", "release"), TestContext.Current.CancellationToken));
         Assert.True(Directory.Exists(Path.Combine(destination, "jdk", "lib")));
     }
 

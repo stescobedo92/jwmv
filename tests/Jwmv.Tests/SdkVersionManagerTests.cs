@@ -32,7 +32,7 @@ java=21-tem
 gradle=9.5.1
 maven=3.9.15
 kotlin=2.3.21
-""");
+""", TestContext.Current.CancellationToken);
         var manager = CreateManager(repo);
 
         var config = await manager.FindProjectConfigurationAsync(repo, CancellationToken.None);
@@ -49,7 +49,7 @@ kotlin=2.3.21
     {
         var repo = Path.Combine(_workspaceRoot, "repo");
         Directory.CreateDirectory(repo);
-        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), "21-tem");
+        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), "21-tem", TestContext.Current.CancellationToken);
         var manager = CreateManager(repo);
 
         var config = await manager.FindProjectConfigurationAsync(repo, CancellationToken.None);
@@ -69,7 +69,7 @@ kotlin=2.3.21
     {
         var repo = Path.Combine(_workspaceRoot, "repo");
         Directory.CreateDirectory(repo);
-        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), content);
+        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), content, TestContext.Current.CancellationToken);
         var manager = CreateManager(repo);
 
         await Assert.ThrowsAsync<ProjectConfigurationException>(() => manager.FindProjectConfigurationAsync(repo, CancellationToken.None));
@@ -82,7 +82,7 @@ kotlin=2.3.21
     {
         var repo = Path.Combine(_workspaceRoot, "repo");
         Directory.CreateDirectory(repo);
-        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), content);
+        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), content, TestContext.Current.CancellationToken);
         var manager = CreateManager(repo);
 
         await Assert.ThrowsAsync<ProjectConfigurationException>(() => manager.FindProjectConfigurationAsync(repo, CancellationToken.None));
@@ -96,7 +96,7 @@ kotlin=2.3.21
     {
         var repo = Path.Combine(_workspaceRoot, "repo");
         Directory.CreateDirectory(repo);
-        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), content);
+        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), content, TestContext.Current.CancellationToken);
         var manager = CreateManager(repo);
 
         var exception = await Assert.ThrowsAsync<ProjectConfigurationException>(() => manager.FindProjectConfigurationAsync(repo, CancellationToken.None));
@@ -138,7 +138,7 @@ kotlin=2.3.21
     {
         var repo = Path.Combine(_workspaceRoot, "repo");
         Directory.CreateDirectory(repo);
-        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), "java=21.0.4-tem");
+        await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), "java=21.0.4-tem", TestContext.Current.CancellationToken);
         var installed = CreateInstalled("java", "21.0.4-tem", "java.exe") with
         {
             HomeEnvironmentVariable = "EVIL; Remove-Item -Recurse $HOME #"
@@ -323,7 +323,7 @@ kotlin=2.3.21
         await File.WriteAllTextAsync(Path.Combine(repo, JwmvConstants.ProjectFileName), """
 gradle=9.5.1
 maven=3.9.15
-""");
+""", TestContext.Current.CancellationToken);
         var mavenPackage = CreatePackage("maven", "3.9.15") with
         {
             Checksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("archive"))),
@@ -362,7 +362,7 @@ maven=3.9.15
             archive.CreateEntry("jdk/bin/java.exe");
         }
 
-        var checksum = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(archivePath)));
+        var checksum = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(archivePath, TestContext.Current.CancellationToken)));
         var packages = new[]
         {
             package with { Version = "21.0.11", Alias = "21.0.11-zulu", DistributionAlias = "zulu" },

@@ -7,6 +7,7 @@
 - Windows binaries now include .NET 10. The global tool requires the .NET 10 runtime. The npm installer supports Node.js 24 and 26 LTS.
 - SDK installations now require SHA-256 or SHA-512. The explicit `--allow-unverified` option applies only to missing checksums. Older packages with only MD5 or SHA-1 are rejected.
 - Releases must pass CI before signing. The workflow verifies draft assets and refuses to overwrite published files.
+- Tests use xUnit v3 with the VSTest adapter and support cancellation by the test runner.
 
 ### Fixed
 
