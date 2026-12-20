@@ -626,12 +626,11 @@ gradle -version # → Gradle 9.5.1
 ## Security
 
 - **Verified downloads** — see `jwmv install` above. Checksum verification is fail-closed.
-- **Signed releases** — release assets are signed with cosign (keyless, Sigstore) by the GitHub Actions release workflow, and `.sha256` files are published next to them. `jwmv selfupdate` and the npm installer verify both before using a binary. To verify a download yourself:
+- **Signed releases** — the GitHub Actions release workflow signs each Windows ZIP with Sigstore. Both `jwmv selfupdate` and the npm installer check the SHA-256 checksum and detached signature before extraction. To verify the bundle yourself, download the ZIP and its matching `.sigstore.json` file and run the following command with Cosign 3.
 
 ```powershell
 cosign verify-blob jwmv-win-x64.zip `
-  --certificate jwmv-win-x64.zip.pem `
-  --signature jwmv-win-x64.zip.sig `
+  --bundle jwmv-win-x64.zip.sigstore.json `
   --certificate-identity-regexp '^https://github.com/stescobedo92/jwmv/\.github/workflows/release\.yml@refs/' `
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

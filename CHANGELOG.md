@@ -8,6 +8,7 @@
 - SDK installations now require SHA-256 or SHA-512. The explicit `--allow-unverified` option applies only to missing checksums. Older packages with only MD5 or SHA-1 are rejected.
 - Releases must pass CI before signing. The workflow verifies draft assets and refuses to overwrite published files.
 - Tests use xUnit v3 with the VSTest adapter and support cancellation by the test runner.
+- The release workflow verifies the Cosign 3 bundle, checks the detached signature with the npm installer and requires GitHub to confirm immutability before publishing packages.
 
 ### Fixed
 

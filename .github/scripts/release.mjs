@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, createReadStream, readFileSync } from "node:fs";
+import { createHash, X509Certificate } from "node:crypto";
+import { appendFileSync, createReadStream, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import installer from "../../npm/scripts/installer-core.js";
 
 const architectures = ["x64", "arm64"];
 const proofs = [".sig", ".pem", ".sigstore.json"];
@@ -46,6 +47,9 @@ function checkTag(run, tag, sha, manual, release) {
 
 function checkAssets(release, files) {
   if (!Array.isArray(release?.assets) || release.assets.length !== files.size) throw new Error("Unexpected release asset set.");
+  if (!release.draft && release.immutable !== true) {
+    throw new Error("GitHub has not confirmed release immutability. Stopping package distribution.");
+  }
   for (const [name, digest] of files) {
     const asset = release.assets.find(item => item.name === name);
     if (asset?.state !== "uploaded" || asset.digest !== "sha256:" + digest) {
@@ -54,7 +58,18 @@ function checkAssets(release, files) {
   }
 }
 
-export async function publishRelease({ repository, tag, sha, event, dir }, run = execute) {
+// Cosign 3 writes a bundle. Keep the detached files consumed by existing installations.
+function exportDetachedProofs(file) {
+  const bundle = JSON.parse(readFileSync(file + ".sigstore.json", "utf8"));
+  const signature = bundle.messageSignature?.signature;
+  const certificate = bundle.verificationMaterial?.certificate?.rawBytes;
+  if (!signature || !certificate) throw new Error("Missing signature or certificate in Sigstore bundle.");
+  const leaf = new X509Certificate(Buffer.from(certificate, "base64"));
+  writeFileSync(file + ".sig", signature, { flag: "wx" });
+  writeFileSync(file + ".pem", leaf.toString(), { flag: "wx" });
+}
+
+export async function publishRelease({ repository, tag, sha, event, dir }, run = execute, trustRoot = installer.SIGSTORE_TRUST_ROOT) {
   if (!/^v\d+\.\d+\.\d+$/.test(tag) || !/^[0-9a-f]{40}$/.test(sha) || !/^[\w.-]+\/[\w.-]+$/.test(repository)) {
     throw new Error("Invalid release metadata.");
   }
@@ -84,11 +99,12 @@ export async function publishRelease({ repository, tag, sha, event, dir }, run =
       // Keyless signatures differ between runs. Revalidate the original proofs, never replace them.
       run("gh", "release", "download", tag, "--dir", dir, ...proofs.flatMap(ext => ["--pattern", name + ext]));
     } else {
-      run("cosign", "sign-blob", "--yes", "--output-signature", file + ".sig",
-        "--output-certificate", file + ".pem", "--bundle", file + ".sigstore.json", file);
+      run("cosign", "sign-blob", "--yes", "--bundle", file + ".sigstore.json", file);
     }
-    run("cosign", "verify-blob", ...identity, "--certificate", file + ".pem", "--signature", file + ".sig", file);
     run("cosign", "verify-blob", ...identity, "--bundle", file + ".sigstore.json", file);
+    if (!current) exportDetachedProofs(file);
+    installer.verifySignature(readFileSync(file), readFileSync(file + ".sig", "utf8"),
+      readFileSync(file + ".pem", "utf8"), repository, trustRoot);
     for (const ext of proofs) files.set(name + ext, await sha256(file + ext));
   }
 
