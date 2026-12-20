@@ -57,7 +57,7 @@ jobs:
             throw 'Vulnerable NuGet packages detected.'
           }
 
-  npm-installer:
+  npm-matrix:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
@@ -86,3 +86,15 @@ jobs:
 
       - name: Test release checks offline
         run: node --test .github/scripts/release.test.mjs
+
+  # Keep one required check for branch protection as the supported Node versions change.
+  npm-installer:
+    needs: npm-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all installer and release tests
+        env:
+          MATRIX_RESULT: ${{ needs.npm-matrix.result }}
+        run: test "$MATRIX_RESULT" = success
