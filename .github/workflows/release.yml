@@ -25,10 +25,7 @@ concurrency:
 
 jobs:
   validate:
-    needs: prepare
     uses: ./.github/workflows/ci.yml
-    with:
-      source_sha: ${{ needs.prepare.outputs.source_sha }}
     permissions:
       contents: read
 
@@ -221,7 +218,7 @@ jobs:
   # ── Publish to NuGet as a dotnet global tool ──────────────────────────
   pack-nuget:
     needs: [prepare, validate]
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: read
     outputs:
@@ -243,13 +240,18 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Test the tagged .NET source on a NuGet retry
+        if: inputs.nuget_only
+        run: dotnet test Jwmv.slnx -c Release
+
       - name: Pack NuGet package
+        shell: pwsh
         run: >
           dotnet pack src/Jwmv.Cli/Jwmv.Cli.csproj
           -c Release
-          -p:Version="$RELEASE_VERSION"
-          -p:RepositoryCommit="$RELEASE_SHA"
-          -p:SourceRevisionId="$RELEASE_SHA"
+          -p:Version=$env:RELEASE_VERSION
+          -p:RepositoryCommit=$env:RELEASE_SHA
+          -p:SourceRevisionId=$env:RELEASE_SHA
           -o nupkg
 
       - name: Upload tool and symbols
