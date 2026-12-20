@@ -10,6 +10,10 @@ on:
         description: Release version in SemVer format (for example 0.1.0)
         required: true
         type: string
+      nuget_only:
+        description: Publish only the NuGet package from an existing immutable release
+        type: boolean
+        default: false
 
 # Least privilege by default; jobs that publish request what they need explicitly.
 permissions:
@@ -21,7 +25,10 @@ concurrency:
 
 jobs:
   validate:
+    needs: prepare
     uses: ./.github/workflows/ci.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.source_sha }}
     permissions:
       contents: read
 
@@ -29,7 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      attestations: read
     outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
       tag: ${{ steps.vars.outputs.tag }}
       version: ${{ steps.vars.outputs.version }}
       assembly_version: ${{ steps.vars.outputs.assembly_version }}
@@ -68,8 +77,40 @@ jobs:
             echo "assembly_version=${VERSION}.0"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Fetch release history for a NuGet retry
+        if: inputs.nuget_only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select the commit to test and package
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUGET_ONLY: ${{ inputs.nuget_only }}
+          RELEASE_TAG: ${{ steps.vars.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          if [[ "$NUGET_ONLY" == "true" ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::Run NuGet retries from main."; exit 1; }
+            release="repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG"
+            [[ "$(gh api "$release" --jq '.immutable and (.draft | not) and (.prerelease | not)')" == "true" ]] ||
+              { echo "::error::Expected a published immutable release."; exit 1; }
+            ref="refs/tags/$RELEASE_TAG"
+            signed_tag=$(gh release verify "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --format json \
+              --jq '.verificationResult.statement.subject[] | select(.uri != null) | .digest.sha1')
+            [[ "$signed_tag" == "$(git rev-parse --verify "$ref")" ]] || { echo "::error::Release attestation mismatch."; exit 1; }
+            sha=$(git rev-parse --verify "$ref^{commit}")
+            git merge-base --is-ancestor "$sha" "$GITHUB_SHA" || { echo "::error::Release is outside main history."; exit 1; }
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   build-assets:
     needs: [prepare, validate]
+    if: ${{ !inputs.nuget_only }}
     runs-on: windows-latest
     permissions:
       contents: read
@@ -178,21 +219,26 @@ jobs:
         run: node .github/scripts/release.mjs
 
   # ── Publish to NuGet as a dotnet global tool ──────────────────────────
-  publish-nuget:
-    needs:
-      - prepare
-      - publish-release
+  pack-nuget:
+    needs: [prepare, validate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      sdk: ${{ steps.sdk.outputs.dotnet-version }}
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.source_sha }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Setup .NET
+        id: sdk
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -202,11 +248,51 @@ jobs:
           dotnet pack src/Jwmv.Cli/Jwmv.Cli.csproj
           -c Release
           -p:Version="$RELEASE_VERSION"
+          -p:RepositoryCommit="$RELEASE_SHA"
+          -p:SourceRevisionId="$RELEASE_SHA"
           -o nupkg
+
+      - name: Upload tool and symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget-package
+          path: |
+            nupkg/jwmv.${{ needs.prepare.outputs.version }}.nupkg
+            nupkg/jwmv.${{ needs.prepare.outputs.version }}.snupkg
+          if-no-files-found: error
+
+  publish-nuget:
+    needs: [pack-nuget, publish-release]
+    # Only the verified NuGet retry intentionally skips GitHub publication.
+    if: >-
+      !cancelled() && needs.pack-nuget.result == 'success' &&
+      (needs.publish-release.result == 'success' ||
+       (inputs.nuget_only && needs.publish-release.result == 'skipped'))
+    runs-on: ubuntu-latest
+    environment: JWMV_PRODUCTION
+    permissions:
+      id-token: write
+    steps:
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ needs.pack-nuget.outputs.sdk }}
+
+      - name: Download tool and symbols
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget-package
+          path: nupkg
+
+      - name: Request a short-lived NuGet key
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
 
       - name: Push to NuGet.org
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: >
           dotnet nuget push nupkg/*.nupkg
           --api-key "$NUGET_API_KEY"
