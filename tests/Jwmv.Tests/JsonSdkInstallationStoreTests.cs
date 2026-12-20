@@ -34,7 +34,7 @@ public sealed class JsonSdkInstallationStoreTests : IDisposable
         paths.EnsureCandidateCreated("java");
         var outside = Path.GetFullPath(Path.Combine(paths.GetCandidateManifestsDirectory("java"), alias + ".json"));
         Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
-        await File.WriteAllTextAsync(outside, JsonSerializer.Serialize(CreateInstalled("java", "evil") with { BinDirectory = @"C:\attacker\bin" }));
+        await File.WriteAllTextAsync(outside, JsonSerializer.Serialize(CreateInstalled("java", "evil") with { BinDirectory = @"C:\attacker\bin" }), TestContext.Current.CancellationToken);
 
         var found = await store.FindAsync("java", alias, CancellationToken.None);
 
@@ -47,7 +47,7 @@ public sealed class JsonSdkInstallationStoreTests : IDisposable
         var (store, _) = CreateStore();
         var absolute = Path.Combine(_workspaceRoot, "absolute");
         Directory.CreateDirectory(_workspaceRoot);
-        await File.WriteAllTextAsync(absolute + ".json", JsonSerializer.Serialize(CreateInstalled("java", "evil")));
+        await File.WriteAllTextAsync(absolute + ".json", JsonSerializer.Serialize(CreateInstalled("java", "evil")), TestContext.Current.CancellationToken);
 
         Assert.Null(await store.FindAsync("java", absolute, CancellationToken.None));
         Assert.Null(await store.FindAsync("java", @"\\attacker\share\evil", CancellationToken.None));
@@ -99,7 +99,7 @@ public sealed class JsonSdkInstallationStoreTests : IDisposable
             ArchiveType = "zip",
             PackageFileName = "evil.zip",
             SourcePackageId = "evil"
-        }));
+        }), TestContext.Current.CancellationToken);
 
         Assert.Null(await store.FindByAliasAsync("../../evil", CancellationToken.None));
     }

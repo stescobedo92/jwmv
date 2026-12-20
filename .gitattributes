@@ -1,0 +1,5 @@
+# Match the C# formatting policy in .editorconfig on fresh checkouts.
+*.cs text eol=crlf
+
+# Preserve the exact signed bytes even on checkouts with core.autocrlf enabled.
+npm/test/fixtures/sigstore/blob.bin -text

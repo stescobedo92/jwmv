@@ -137,7 +137,7 @@ public sealed class SelfUpdateServiceTests : IDisposable
         Assert.Equal(result.UpdaterScriptPath, launcher.LaunchedScriptPath);
         Assert.True(File.Exists(result.UpdaterScriptPath));
         Assert.Equal("https://github.com/example-org/example-repo/.github/workflows/release.yml@refs/tags/v9.9.9", result.SignerIdentity);
-        var script = await File.ReadAllTextAsync(result.UpdaterScriptPath);
+        var script = await File.ReadAllTextAsync(result.UpdaterScriptPath, TestContext.Current.CancellationToken);
         Assert.Contains(result.UpdaterLogPath, script, StringComparison.Ordinal);
         Assert.Contains("--version", script, StringComparison.Ordinal);
         Assert.Contains("9.9.9", script, StringComparison.Ordinal);

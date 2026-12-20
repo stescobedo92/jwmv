@@ -9,7 +9,12 @@ public sealed class SdkIdentifierTests
     [InlineData("4.0.0-rc-5", false)]
     [InlineData("9.6.0-milestone-2", false)]
     [InlineData("2.3.0-Beta", false)]
-    public void IsStableVersion_FiltersPrereleaseMarkers(string version, bool expected)
+    [InlineData("2.3.0-alpha01", false)]
+    [InlineData("2.3.0-SNAPSHOT", false)]
+    [InlineData("2.3.0-nightly", false)]
+    [InlineData("2.3.0-Preview.5", false)]
+    [InlineData("21-EA", false)]
+    public void IsStableVersionFiltersPrereleaseMarkers(string version, bool expected)
     {
         Assert.Equal(expected, SdkIdentifier.IsStableVersion(version));
     }

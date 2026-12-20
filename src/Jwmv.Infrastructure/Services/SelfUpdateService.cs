@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -11,6 +10,7 @@ using Jwmv.Core.Abstractions;
 using Jwmv.Core.Exceptions;
 using Jwmv.Core.Models;
 using Jwmv.Core.Utilities;
+using Jwmv.Infrastructure.Net;
 
 namespace Jwmv.Infrastructure.Services;
 
@@ -24,7 +24,6 @@ public sealed partial class SelfUpdateService(
     IUpdaterLauncher updaterLauncher,
     JwmvPaths paths) : ISelfUpdateService
 {
-    private const int MaxCompanionAssetBytes = 64 * 1024;
     private const string ChecksumAssetSuffix = ".sha256";
     private const string SignatureAssetSuffix = ".sig";
     private const string CertificateAssetSuffix = ".pem";
@@ -306,31 +305,7 @@ public sealed partial class SelfUpdateService(
             throw new IntegrityVerificationException($"Unable to download '{uri}' (HTTP {(int)response.StatusCode}); the release cannot be verified.");
         }
 
-        if (response.Content.Headers.ContentLength is > MaxCompanionAssetBytes)
-        {
-            throw new IntegrityVerificationException($"'{uri}' is larger than expected for a checksum or signature file.");
-        }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var buffer = new byte[MaxCompanionAssetBytes + 1];
-        var total = 0;
-        while (total < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken);
-            if (read == 0)
-            {
-                break;
-            }
-
-            total += read;
-        }
-
-        if (total > MaxCompanionAssetBytes)
-        {
-            throw new IntegrityVerificationException($"'{uri}' is larger than expected for a checksum or signature file.");
-        }
-
-        return Encoding.UTF8.GetString(buffer, 0, total).Trim();
+        return await HttpBodyReader.ReadVerificationTextAsync(response.Content, client.Timeout, cancellationToken);
     }
 
     private static void VerifyChecksum(string packagePath, string checksumText, string assetName)

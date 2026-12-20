@@ -72,7 +72,7 @@ public sealed class SdkCatalogProviderTests
     }
 
     [Fact]
-    public async Task MavenProvider_FallsBackToWeakerArchiveChecksumBeforeSameOriginChecksum()
+    public async Task MavenProviderKeepsSha512WhenArchiveOnlyPublishesSha1()
     {
         var routes = new RoutingHandler();
         routes.Add(HttpMethod.Head, "https://archive.apache.org/dist/maven/maven-3/3.0.4/binaries/apache-maven-3.0.4-bin.zip.sha1", HttpStatusCode.OK);
@@ -83,8 +83,8 @@ public sealed class SdkCatalogProviderTests
 
         var package = await provider.GetPackageDetailsAsync(CreateMavenPackage("3.0.4"), CancellationToken.None);
 
-        Assert.Equal(new Uri("https://archive.apache.org/dist/maven/maven-3/3.0.4/binaries/apache-maven-3.0.4-bin.zip.sha1"), package.ChecksumUri);
-        Assert.Equal("sha1", package.ChecksumType);
+        Assert.Equal(CreateMavenPackage("3.0.4").ChecksumUri, package.ChecksumUri);
+        Assert.Equal("sha512", package.ChecksumType);
     }
 
     [Fact]

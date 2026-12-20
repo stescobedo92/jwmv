@@ -87,10 +87,7 @@ public sealed class InstallCommand(ISdkVersionManager manager, IAnsiConsole cons
             CommandHelpers.WriteInfo(console, $"Home: {result.InstalledVersion.HomeDirectory}");
         }
 
-        if (!string.IsNullOrWhiteSpace(result.IntegrityWarning))
-        {
-            CommandHelpers.WriteWarning(console, result.IntegrityWarning);
-        }
+        CommandHelpers.WriteIntegrityWarning(console, result);
 
         if (result.DefaultWasUpdated)
         {

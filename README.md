@@ -1,6 +1,6 @@
 # jwmv — Java Version Manager for Windows
 
-A fast, lightweight CLI tool to install, manage, and switch between Java/JDK and JVM toolchain versions on Windows. Built with .NET 8, inspired by tools like [SDKMAN!](https://sdkman.io/) and [nvm](https://github.com/nvm-sh/nvm).
+A fast, lightweight CLI tool to install, manage, and switch between Java/JDK and JVM toolchain versions on Windows. Built with .NET 10, inspired by tools like [SDKMAN!](https://sdkman.io/) and [nvm](https://github.com/nvm-sh/nvm).
 
 [![CI](https://github.com/stescobedo92/jwmv/actions/workflows/ci.yml/badge.svg)](https://github.com/stescobedo92/jwmv/actions/workflows/ci.yml)
 
@@ -11,7 +11,7 @@ A fast, lightweight CLI tool to install, manage, and switch between Java/JDK and
 - **Install JDKs and JVM SDKs** — Java via [Foojay Disco API](https://api.foojay.io/), plus Gradle, Maven, and Kotlin from official release feeds
 - **Switch versions instantly** — per-session, per-project (`.jwmvrc`), or set persistent defaults per candidate
 - **SDKMAN-style candidates** — list and install supported candidates with `jwmv candidates`, `jwmv list gradle`, and `jwmv install maven 3.9.15`
-- **Verified downloads** — every archive must match the checksum published by its catalog before extraction; packages without a checksum are rejected unless you opt in with `--allow-unverified`
+- **Verified downloads** — jwmv checks SHA-256 or SHA-512 before extraction. Only packages with no published checksum qualify for `--allow-unverified`.
 - **Signed self-update** — `jwmv selfupdate` only installs release assets whose SHA-256 and Sigstore (cosign) signature verify against this repository's release workflow
 - **Shell integration** — PowerShell profile bootstrap for automatic version switching
 - **Self-update** — update jwmv itself from GitHub Releases
@@ -35,7 +35,7 @@ winget install stescobedo92.JWMV
 npm install -g @stescobedo9205/jwmv
 ```
 
-> Downloads the native binary for your architecture automatically. No .NET runtime needed.
+> Use an up-to-date Node.js 24 or 26 LTS installation on Windows. The installer downloads a native binary that includes the .NET runtime.
 
 ### .NET global tool
 
@@ -43,7 +43,7 @@ npm install -g @stescobedo9205/jwmv
 dotnet tool install -g jwmv
 ```
 
-> Requires the .NET 8 runtime.
+> Requires the .NET 10 runtime.
 
 ### Download from GitHub Releases
 
@@ -178,7 +178,11 @@ jwmv install kotlin 1.9.0 --allow-unverified
 | `-r, --refresh`      | Force refresh the catalog before install   |
 | `--allow-unverified` | Install even when the catalog publishes no checksum for the package |
 
-Downloads are verified before extraction: Java packages use the checksum reported by the Foojay Disco API, Gradle uses the hash from the Gradle version feed, Kotlin uses the `.sha256` asset of the GitHub release, and Maven prefers the hash published on `archive.apache.org` (a different origin from the Maven Central download). When a catalog only publishes a legacy MD5/SHA-1 hash the package is still verified and jwmv prints a warning. When no checksum exists at all the install fails unless `--allow-unverified` is passed.
+Java uses the checksum from Foojay, Gradle uses its version feed, and Kotlin uses the GitHub release's `.sha256` file. Maven prefers SHA-512 or SHA-256 from `archive.apache.org` and falls back to SHA-512 from Maven Central.
+
+`install`, `env install` and `upgrade` reject MD5, SHA-1, incomplete checksum information and mismatches before extraction. Only `install` accepts `--allow-unverified` when a catalog publishes no checksum at all. It prints a warning in that case. Choose a newer SDK release if the provider only publishes a legacy checksum.
+
+The CLI cancels archive, checksum and signature downloads after 90 seconds without data. Large downloads can take longer as long as data keeps arriving.
 
 **Identifier format:** `<version>-<distribution>` where distribution is a short alias:
 
@@ -308,7 +312,7 @@ $env:JAVA_HOME = $(jwmv home 21-tem)
 
 ### `jwmv upgrade [identifier]`
 
-Upgrade installed JDK(s) to the latest patch in the same major/vendor track.
+Refresh the catalog and install the newest available version in each selected SDK's major version and distribution. jwmv verifies the new package before extraction and keeps the previous version installed.
 
 ```powershell
 # Upgrade a specific installation
@@ -622,12 +626,11 @@ gradle -version # → Gradle 9.5.1
 ## Security
 
 - **Verified downloads** — see `jwmv install` above. Checksum verification is fail-closed.
-- **Signed releases** — release assets are signed with cosign (keyless, Sigstore) by the GitHub Actions release workflow, and `.sha256` files are published next to them. `jwmv selfupdate` and the npm installer verify both before using a binary. To verify a download yourself:
+- **Signed releases** — the GitHub Actions release workflow signs each Windows ZIP with Sigstore. Both `jwmv selfupdate` and the npm installer check the SHA-256 checksum and detached signature before extraction. To verify the bundle yourself, download the ZIP and its matching `.sigstore.json` file and run the following command with Cosign 3.
 
 ```powershell
 cosign verify-blob jwmv-win-x64.zip `
-  --certificate jwmv-win-x64.zip.pem `
-  --signature jwmv-win-x64.zip.sig `
+  --bundle jwmv-win-x64.zip.sigstore.json `
   --certificate-identity-regexp '^https://github.com/stescobedo92/jwmv/\.github/workflows/release\.yml@refs/' `
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

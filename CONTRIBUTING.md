@@ -13,7 +13,8 @@ Participation in this project is governed by our [Code of Conduct](./CODE_OF_CON
 To build and test jwmv locally you will need:
 
 - **Windows 10, Windows 11, or Windows Server 2022** (x64 or arm64). jwmv is a Windows-only tool; most changes cannot be validated on other platforms.
-- **.NET 8 SDK** — install from [https://dotnet.microsoft.com/download/dotnet/8.0](https://dotnet.microsoft.com/download/dotnet/8.0) or via `winget install Microsoft.DotNet.SDK.8`.
+- **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)** — use 10.0.405 or a newer patch in the 10.0.4xx band. Check `dotnet --version` from the repository root.
+- **Node.js 24 or 26 LTS** with current patches for the npm installer and release tests.
 - **Git** and a GitHub account.
 - **PowerShell 5.1** or **PowerShell 7+** (to exercise the shell integration paths).
 
@@ -32,11 +33,15 @@ dotnet build
 
 ## Running tests
 
-All tests live under `tests/Jwmv.Tests`. Run the full suite with:
+Run the .NET, installer and offline release tests from the repository root.
 
 ```powershell
 dotnet test
+npm --prefix npm test
+node --test .github/scripts/release.test.mjs
 ```
+
+The npm tests run on Windows and Linux. Git must preserve the exact bytes of the signed test fixture. If an existing checkout has a CRLF copy, check that you have no local edits to the fixture and refresh it from Git after updating `.gitattributes`.
 
 If you're iterating on a single project, you can scope the run:
 

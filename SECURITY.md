@@ -4,12 +4,7 @@ We take the security of **jwmv** seriously. This document explains which version
 
 ## Supported versions
 
-Only the latest release on the `1.x` line receives security updates.
-
-| Version      | Supported          |
-| ------------ | ------------------ |
-| 1.x (latest) | :white_check_mark: |
-| < 1.0        | :x:                |
+Security fixes are delivered in new versions. Use the [latest stable release](https://github.com/stescobedo92/jwmv/releases/latest). Self-contained Windows builds include their own runtime, so installing a newer .NET runtime on Windows does not update an existing executable.
 
 We recommend always running the most recent release. You can check your installed version with `jwmv --version` and upgrade with `jwmv selfupdate`, which verifies the SHA-256 and Sigstore signature of the release asset before installing it.
 
@@ -27,8 +22,12 @@ Verification runs offline against the Sigstore root embedded in the clients: the
 
 ## Security automation
 
+- The release workflow runs the same .NET and Node.js checks as CI against the release commit before signing or publishing. The Windows ZIPs include the .NET 10 runtime. Rebuild and publish a new version to deliver runtime patches.
+- The workflow verifies both archives, the signatures and all uploaded file digests before publishing a draft. A retry checks the original proofs and reuses matching files. If the commit or content changes, use a new version. WinGet receives the verified ZIP hashes.
+- [Release immutability](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) protects new tags and assets after publication. The workflow requires GitHub to confirm immutability before distributing packages to NuGet, npm and WinGet. This setting does not apply retroactively to earlier releases.
+- Changes to `main` require an up-to-date pull request, resolved review conversations, the .NET build, the Node.js test matrix and all three CodeQL jobs. The branch rules block deletion and force pushes.
 - CodeQL analyses the C# sources, the npm installer and the GitHub Actions workflows on every pull request and on a weekly schedule.
-- Dependabot proposes updates for GitHub Actions, NuGet and npm dependencies, and CI fails when a vulnerable NuGet package (including transitive ones) is detected.
+- Dependabot alerts and security updates are enabled alongside scheduled updates for GitHub Actions, NuGet and npm dependencies. CI fails when a vulnerable NuGet package (including transitive ones) is detected.
 - Every action used by the workflows is pinned to a commit SHA and runs with the minimum permissions it needs.
 
 ## Reporting a vulnerability

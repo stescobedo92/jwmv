@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -5,6 +6,9 @@ namespace Jwmv.Core.Utilities;
 
 public static partial class SdkIdentifier
 {
+    private static readonly SearchValues<string> PrereleaseMarkers = SearchValues.Create(
+        ["alpha", "beta", "rc", "milestone", "snapshot", "nightly", "preview", "ea"], StringComparison.OrdinalIgnoreCase);
+
     public static string NormalizeCandidateName(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
@@ -23,8 +27,11 @@ public static partial class SdkIdentifier
         return normalizedAlias.StartsWith(normalizedIdentifier, StringComparison.Ordinal);
     }
 
-    public static bool IsStableVersion(string version) =>
-        !PreReleasePattern().IsMatch(version);
+    public static bool IsStableVersion(string version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        return !version.AsSpan().ContainsAny(PrereleaseMarkers);
+    }
 
     /// <summary>
     /// A candidate name is safe when it can be used verbatim as a directory name and as part of an
@@ -126,11 +133,4 @@ public static partial class SdkIdentifier
 
     [GeneratedRegex(@"[0-9]+|[a-zA-Z]+", RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 100)]
     private static partial Regex Tokenizer();
-
-    [GeneratedRegex(@"(?:alpha|beta|rc|milestone|snapshot|nightly|preview|ea)", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 100)]
-    private static partial Regex PreReleasePattern();
-
-
-
-
 }

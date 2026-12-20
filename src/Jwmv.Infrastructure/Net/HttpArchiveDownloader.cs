@@ -37,11 +37,12 @@ public sealed class HttpArchiveDownloader(IHttpClientFactory httpClientFactory, 
             await using (var httpStream = await response.Content.ReadAsStreamAsync(cancellationToken))
             await using (var fileStream = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
+                using var reader = new HttpBodyReader(httpStream, client.Timeout, cancellationToken);
                 var buffer = new byte[81920];
                 long transferred = 0;
                 while (true)
                 {
-                    var read = await httpStream.ReadAsync(buffer, cancellationToken);
+                    var read = await reader.ReadAsync(buffer);
                     if (read == 0)
                     {
                         break;

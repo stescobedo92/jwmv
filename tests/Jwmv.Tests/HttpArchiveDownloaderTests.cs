@@ -16,7 +16,7 @@ public sealed class HttpArchiveDownloaderTests : IDisposable
 
         await new HttpArchiveDownloader(factory).DownloadAsync(new Uri("https://example.invalid/archive.zip"), destination, null, CancellationToken.None);
 
-        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(destination));
+        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(destination, TestContext.Current.CancellationToken));
         Assert.Equal(["archive.zip"], Directory.GetFiles(_root).Select(Path.GetFileName));
     }
 
@@ -40,6 +40,75 @@ public sealed class HttpArchiveDownloaderTests : IDisposable
         await Assert.ThrowsAnyAsync<Exception>(() => new HttpArchiveDownloader(factory).DownloadAsync(new Uri("https://example.invalid/archive.zip"), destination, null, CancellationToken.None));
         Assert.False(File.Exists(destination));
         Assert.Empty(Directory.GetFiles(_root));
+    }
+
+    [Fact]
+    public async Task InactivityCleansUpOnlyThePartialFile()
+    {
+        var factory = new FakeHttpClientFactory(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new PacedStream(Timeout.InfiniteTimeSpan))
+        }, TimeSpan.FromMilliseconds(200));
+        Directory.CreateDirectory(_root);
+        var destination = Path.Combine(_root, "archive.zip");
+        await File.WriteAllTextAsync(destination, "previous", TestContext.Current.CancellationToken);
+
+        var error = await Assert.ThrowsAsync<JwmvException>(() => new HttpArchiveDownloader(factory)
+            .DownloadAsync(new Uri("https://example.invalid/archive.zip"), destination, null, CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        Assert.Contains("timed out", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("previous", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.Equal([destination], Directory.GetFiles(_root));
+    }
+
+    [Fact]
+    public async Task ActiveTransferCanOutlastTheReadTimeout()
+    {
+        var factory = new FakeHttpClientFactory(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new PacedStream(TimeSpan.FromMilliseconds(100)))
+        }, TimeSpan.FromMilliseconds(500));
+        var destination = Path.Combine(_root, "archive.zip");
+
+        await new HttpArchiveDownloader(factory).DownloadAsync(new Uri("https://example.invalid/archive.zip"), destination, null, CancellationToken.None);
+
+        Assert.Equal("1234567", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task VerificationTextTimesOutOnInactivity()
+    {
+        using var content = new StreamContent(new PacedStream(Timeout.InfiniteTimeSpan));
+        var read = HttpBodyReader.ReadVerificationTextAsync(content, TimeSpan.FromMilliseconds(100), CancellationToken.None);
+
+        await Assert.ThrowsAsync<JwmvException>(() => read.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task VerificationTextPreservesCallerCancellation()
+    {
+        using var content = new StreamContent(new PacedStream(Timeout.InfiniteTimeSpan));
+        using var caller = new CancellationTokenSource();
+        var read = HttpBodyReader.ReadVerificationTextAsync(content, TimeSpan.FromSeconds(30), caller.Token);
+        await caller.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VerificationTextEnforcesTheLimitWithOrWithoutContentLength(bool includeLength)
+    {
+        using var content = new ByteArrayContent(new byte[(64 * 1024) + 1]);
+        if (!includeLength)
+        {
+            content.Headers.ContentLength = null;
+        }
+
+        await Assert.ThrowsAsync<IntegrityVerificationException>(() =>
+            HttpBodyReader.ReadVerificationTextAsync(content, TimeSpan.FromSeconds(5), CancellationToken.None));
     }
 
     [Fact]
@@ -77,13 +146,26 @@ public sealed class HttpArchiveDownloaderTests : IDisposable
         }
     }
 
-    private sealed class FakeHttpClientFactory(Func<HttpRequestMessage, HttpResponseMessage> responder) : IHttpClientFactory
+    private sealed class PacedStream(TimeSpan interval) : MemoryStream("1234567"u8.ToArray())
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position > 0 && Position < Length)
+            {
+                await Task.Delay(interval, cancellationToken);
+            }
+
+            return await base.ReadAsync(buffer[..1], cancellationToken);
+        }
+    }
+
+    private sealed class FakeHttpClientFactory(Func<HttpRequestMessage, HttpResponseMessage> responder, TimeSpan? timeout = null) : IHttpClientFactory
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder = responder;
 
         public int Requests { get; private set; }
 
-        public HttpClient CreateClient(string name) => new(new Handler(this));
+        public HttpClient CreateClient(string name) => new(new Handler(this)) { Timeout = timeout ?? TimeSpan.FromSeconds(30) };
 
         private sealed class Handler(FakeHttpClientFactory owner) : HttpMessageHandler
         {

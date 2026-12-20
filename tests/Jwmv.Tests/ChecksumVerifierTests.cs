@@ -24,7 +24,18 @@ public sealed class ChecksumVerifierTests : IDisposable
         var result = await new ChecksumVerifier().VerifyAsync(_filePath, $"{expected} *archive.zip", "sha256", CancellationToken.None);
 
         Assert.True(result.IsValid);
-        Assert.False(result.IsWeakAlgorithm);
+        Assert.Equal("sha256", result.Algorithm);
+    }
+
+    [Fact]
+    public async Task VerifyAsyncAcceptsSha512WithADash()
+    {
+        var expected = Convert.ToHexString(SHA512.HashData(_content));
+
+        var result = await new ChecksumVerifier().VerifyAsync(_filePath, expected, "SHA-512", CancellationToken.None);
+
+        Assert.True(result.IsValid);
+        Assert.Equal("sha512", result.Algorithm);
     }
 
     [Fact]
@@ -37,26 +48,12 @@ public sealed class ChecksumVerifierTests : IDisposable
 
     [Theory]
     [InlineData("sha1")]
+    [InlineData("SHA-1")]
     [InlineData("md5")]
-    public async Task VerifyAsync_SupportsLegacyAlgorithmsButFlagsThemAsWeak(string algorithm)
+    [InlineData("crc32")]
+    public async Task VerifyAsyncRejectsUnsupportedAlgorithms(string algorithm)
     {
-        // The legacy algorithms are only used here to compute the hash an upstream catalog would publish.
-#pragma warning disable CA5350, CA5351
-        var expected = algorithm == "sha1"
-            ? Convert.ToHexString(SHA1.HashData(_content))
-            : Convert.ToHexString(MD5.HashData(_content));
-#pragma warning restore CA5350, CA5351
-
-        var result = await new ChecksumVerifier().VerifyAsync(_filePath, expected, algorithm, CancellationToken.None);
-
-        Assert.True(result.IsValid);
-        Assert.True(result.IsWeakAlgorithm);
-    }
-
-    [Fact]
-    public async Task VerifyAsync_RejectsUnsupportedAlgorithmWithIntegrityException()
-    {
-        await Assert.ThrowsAsync<IntegrityVerificationException>(() => new ChecksumVerifier().VerifyAsync(_filePath, "abc", "crc32", CancellationToken.None));
+        await Assert.ThrowsAsync<IntegrityVerificationException>(() => new ChecksumVerifier().VerifyAsync(_filePath, "abc", algorithm, CancellationToken.None));
     }
 
     public void Dispose()

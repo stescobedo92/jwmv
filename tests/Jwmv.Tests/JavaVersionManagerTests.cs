@@ -15,7 +15,7 @@ public sealed class JavaVersionManagerTests : IDisposable
     public async Task FindProjectConfigurationAsync_FindsNearestJwmvrc()
     {
         Directory.CreateDirectory(Path.Combine(_workspaceRoot, "repo", "nested", "deeper"));
-        await File.WriteAllTextAsync(Path.Combine(_workspaceRoot, "repo", JwmvConstants.ProjectFileName), "java=21-tem");
+        await File.WriteAllTextAsync(Path.Combine(_workspaceRoot, "repo", JwmvConstants.ProjectFileName), "java=21-tem", TestContext.Current.CancellationToken);
 
         var manager = CreateManager(Path.Combine(_workspaceRoot, "repo", "nested", "deeper"));
 
@@ -31,7 +31,7 @@ public sealed class JavaVersionManagerTests : IDisposable
     {
         var repoPath = Path.Combine(_workspaceRoot, "repo");
         Directory.CreateDirectory(repoPath);
-        await File.WriteAllTextAsync(Path.Combine(repoPath, JwmvConstants.ProjectFileName), "java=21-tem");
+        await File.WriteAllTextAsync(Path.Combine(repoPath, JwmvConstants.ProjectFileName), "java=21-tem", TestContext.Current.CancellationToken);
 
         var installed = new InstalledJavaVersion
         {
