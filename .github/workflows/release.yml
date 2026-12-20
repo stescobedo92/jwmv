@@ -33,9 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      attestations: read
     outputs:
-      source_sha: ${{ steps.source.outputs.sha }}
       tag: ${{ steps.vars.outputs.tag }}
       version: ${{ steps.vars.outputs.version }}
       assembly_version: ${{ steps.vars.outputs.assembly_version }}
@@ -73,37 +71,6 @@ jobs:
             echo "version=${VERSION}"
             echo "assembly_version=${VERSION}.0"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Fetch release history for a NuGet retry
-        if: inputs.nuget_only
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Select the commit to test and package
-        id: source
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUGET_ONLY: ${{ inputs.nuget_only }}
-          RELEASE_TAG: ${{ steps.vars.outputs.tag }}
-        run: |
-          set -euo pipefail
-          sha="$GITHUB_SHA"
-          if [[ "$NUGET_ONLY" == "true" ]]; then
-            [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::Run NuGet retries from main."; exit 1; }
-            release="repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG"
-            [[ "$(gh api "$release" --jq '.immutable and (.draft | not) and (.prerelease | not)')" == "true" ]] ||
-              { echo "::error::Expected a published immutable release."; exit 1; }
-            ref="refs/tags/$RELEASE_TAG"
-            signed_tag=$(gh release verify "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --format json \
-              --jq '.verificationResult.statement.subject[] | select(.uri != null) | .digest.sha1')
-            [[ "$signed_tag" == "$(git rev-parse --verify "$ref")" ]] || { echo "::error::Release attestation mismatch."; exit 1; }
-            sha=$(git rev-parse --verify "$ref^{commit}")
-            git merge-base --is-ancestor "$sha" "$GITHUB_SHA" || { echo "::error::Release is outside main history."; exit 1; }
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   build-assets:
     needs: [prepare, validate]
@@ -221,18 +188,38 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
+      attestations: read
     outputs:
       sdk: ${{ steps.sdk.outputs.dotnet-version }}
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      RELEASE_SHA: ${{ needs.prepare.outputs.source_sha }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify and select the immutable release for a NuGet retry
+        if: inputs.nuget_only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::Run NuGet retries from main."; exit 1; }
+          tag="v$RELEASE_VERSION"
+          release="repos/$GITHUB_REPOSITORY/releases/tags/$tag"
+          [[ "$(gh api "$release" --jq '.immutable and (.draft | not) and (.prerelease | not)')" == "true" ]] ||
+            { echo "::error::Expected a published immutable release."; exit 1; }
+          signed_tag=$(gh release verify "$tag" --repo "$GITHUB_REPOSITORY" --format json \
+            --jq '.verificationResult.statement.subject[] | select(.uri != null) | .digest.sha1')
+          [[ "$signed_tag" =~ ^[0-9a-f]{40}$ && "$signed_tag" == "$(git rev-parse --verify "refs/tags/$tag")" ]] ||
+            { echo "::error::Release attestation mismatch."; exit 1; }
+          sha=$(git rev-parse --verify "$signed_tag^{commit}")
+          git merge-base --is-ancestor "$sha" HEAD || { echo "::error::Release is outside main history."; exit 1; }
+          git switch --detach "$sha"
 
       - name: Setup .NET
         id: sdk
@@ -246,13 +233,10 @@ jobs:
 
       - name: Pack NuGet package
         shell: pwsh
-        run: >
-          dotnet pack src/Jwmv.Cli/Jwmv.Cli.csproj
-          -c Release
-          -p:Version=$env:RELEASE_VERSION
-          -p:RepositoryCommit=$env:RELEASE_SHA
-          -p:SourceRevisionId=$env:RELEASE_SHA
-          -o nupkg
+        run: |
+          $sha = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the package source commit.' }
+          dotnet pack src/Jwmv.Cli/Jwmv.Cli.csproj -c Release -p:Version=$env:RELEASE_VERSION -p:RepositoryCommit=$sha -p:SourceRevisionId=$sha -o nupkg
 
       - name: Upload tool and symbols
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
