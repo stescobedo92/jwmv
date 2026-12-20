@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.0.0](https://github.com/stescobedo92/jwmv/releases/tag/v2.0.0)
+
 ### Changed
 
 - Windows binaries now include .NET 10. The global tool requires the .NET 10 runtime. The npm installer supports Node.js 24 and 26 LTS.
